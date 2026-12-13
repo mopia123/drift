@@ -9,7 +9,7 @@ inputs:
     required: false
     default: ''
   token:
-    description: Repository token with actions read access
+    description: Repository token with read access to actions and contents
     default: ${{ github.token }}
     required: false
 runs:
