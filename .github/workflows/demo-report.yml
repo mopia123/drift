@@ -1,0 +1,16 @@
+name: Demo failure report
+on:
+  workflow_run:
+    workflows: [Runner compatibility demo]
+    types: [completed]
+permissions:
+  actions: read
+jobs:
+  compare:
+    if: github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: mopia123/drift@44757c4edc7f081899360bf9553ed6c922b6150b
+        with:
+          run-id: ${{ github.event.workflow_run.id }}
