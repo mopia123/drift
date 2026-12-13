@@ -1,0 +1,22 @@
+name: Runner compatibility demo
+run-name: "Demo • ${{ inputs.image }} • expects Python 3.12"
+on:
+  workflow_dispatch:
+    inputs:
+      image:
+        description: Run 24.04 first, then 26.04 for the expected failure
+        type: choice
+        required: true
+        options:
+          - ubuntu-24.04
+          - ubuntu-26.04
+permissions: {}
+jobs:
+  compatibility:
+    runs-on: ${{ inputs.image }}
+    timeout-minutes: 3
+    steps:
+      - name: Record Python and test the version assumption
+        run: |
+          python3 --version
+          python3 -c 'import sys; sys.exit(0 if sys.version_info[:2] == (3, 12) else "Demo requires Python 3.12")'
