@@ -1,0 +1,26 @@
+name: Matrix identity experiment
+on:
+  push:
+    branches: [test/workflow-matrix-identity]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  hidden:
+    name: hidden (${{ matrix.os }})
+    strategy:
+      matrix:
+        os: [linux]
+        python: ['3.12']
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Matrix label ${{ matrix.python }}"
+  visible:
+    name: visible (${{ matrix.os }}, py${{ matrix.python }})
+    strategy:
+      matrix:
+        os: [linux]
+        python: ['3.12']
+    runs-on: ubuntu-latest
+    steps:
+      - run: python3 --version
