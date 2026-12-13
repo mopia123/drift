@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: mopia123/drift@3050f975d1008d8eafc69771238fd2e6202ce75e
+      - uses: mopia123/drift@ae4edf8628f8c7e50b8ed0a44b93510efa2332e2
         with:
           run-id: ${{ github.event.workflow_run.id }}
           job: test
