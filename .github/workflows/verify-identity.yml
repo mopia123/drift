@@ -11,7 +11,7 @@ jobs:
     strategy:
       matrix:
         os: [linux]
-        python: ['3.12']
+        python: ['3.13']
     runs-on: ubuntu-latest
     steps:
       - run: echo "Matrix label ${{ matrix.python }}"
