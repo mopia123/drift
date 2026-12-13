@@ -39,16 +39,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: mopia123/drift@3050f975d1008d8eafc69771238fd2e6202ce75e
+      - uses: mopia123/drift@ae4edf8628f8c7e50b8ed0a44b93510efa2332e2
         with:
           run-id: ${{ github.event.workflow_run.id }}
 ~~~
 
 Open **Actions → Drift report → Summary** after a failure. The action uses the repository token to read GitHub job logs. It writes selected version fields and job links to the summary. It does not execute log contents or send them to a separate analysis service. Treat reported versions as untrusted observations. Remove the workflow file to uninstall.
 
-- **One failed job** — The action selects it automatically. For multiple failures set `job: 'test (linux)'` next to `run-id` using the exact, unique job display name including the matrix suffix.
+- **One failed job** — The action selects it automatically. For multiple failures set `job: 'test (linux)'` next to `run-id` using the exact, unique job display name including the matrix suffix. In a matrix, give each combination a distinct name such as `name: test (${{ matrix.os }}, py${{ matrix.python }})`. Drift stops if the selected name appears twice within any attempt of either run. It cannot verify values left out of the name.
 - **Baseline** — Same workflow, branch, source repository, event and job name. Drift considers the latest attempt of the selected run and looks for a successful run that finished before it started. It checks up to ten eligible candidates from the first 100 successes. New branches may have no baseline.
-- **Limits** — GitHub.com, Linux with Python 3.9+, up to 100 jobs per attempt and 16 MiB per log. Expired logs, missing access or ambiguous jobs give an unavailable report and exit 2. Changes alone do not fail the comparison.
+- **Limits** — GitHub.com, Linux with Python 3.9+, up to 10 attempts per run, 100 jobs per attempt and 16 MiB per log. Expired logs, missing access or ambiguous jobs give an unavailable report and exit 2. Changes alone do not fail the comparison.
 
 ## Try it in 30 seconds
 
