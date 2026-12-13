@@ -1,5 +1,7 @@
 """Read-only comparison of completed github.com Actions jobs."""
 import argparse
+import base64
+import binascii
 import json
 import os
 from pathlib import Path
@@ -12,9 +14,7 @@ import urllib.request
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from drift import compare, parse
 
-
-class Unavailable(Exception):
-    """User-facing explanation without raw log text or signed URLs."""
+from workflow_identity import identity, Unavailable
 
 
 class LogRedirect(urllib.request.HTTPRedirectHandler):
@@ -28,12 +28,13 @@ class GitHub:
     def __init__(self, repo, token):
         if not re.fullmatch(r"[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+", repo):
             raise Unavailable("Set a valid owner/repository.")
-        self.base = f"https://api.github.com/repos/{repo}/actions"
+        self.base = f"https://api.github.com/repos/{repo}"
         self.token = token
         self.client = urllib.request.build_opener(LogRedirect())
 
-    def get(self, path, *, log=False):
-        request = urllib.request.Request(self.base + path)
+    def get(self, path, *, log=False, contents=False):
+        prefix = "" if contents else "/actions"
+        request = urllib.request.Request(self.base + prefix + path)
         request.add_unredirected_header("Authorization", "Bearer " + self.token)
         request.add_header("Accept", "application/vnd.github+json")
         try:
@@ -58,6 +59,39 @@ class GitHub:
         if data["total_count"] > len(data["jobs"]):
             raise Unavailable("More than 100 jobs. Select exported job logs locally.")
         return data["jobs"]
+
+    def prior_jobs(self, run):
+        """Use the all-attempts view when complete, otherwise fetch each attempt."""
+        attempt = run["run_attempt"]
+        if attempt == 1:
+            return
+        data = self.get(f"/runs/{run['id']}/jobs?filter=all&per_page=100")
+        jobs = data["jobs"]
+        if data["total_count"] != len(jobs) or any(
+                j.get("run_attempt") not in range(1, attempt + 1) for j in jobs):
+            for number in range(attempt - 1, 0, -1):
+                yield self.jobs(dict(run, run_attempt=number))
+            return
+        for number in range(attempt - 1, 0, -1):
+            yield [j for j in jobs if j["run_attempt"] == number]
+
+    def workflow(self, run):
+        path, sha = run.get("path"), run.get("head_sha")
+        if (not isinstance(path, str) or not re.fullmatch(r"\.github/workflows/[^/\\]+\.ya?ml", path)
+                or not isinstance(sha, str) or not re.fullmatch("[0-9a-fA-F]{40}", sha)):
+            raise Unavailable("Cannot establish workflow path and commit for this run.")
+        if run.get("event") == "pull_request_target":
+            raise Unavailable("Cannot verify the base workflow from the pull request head.")
+        try:
+            file = self.get(f"/contents/{urllib.parse.quote(path)}?ref={sha}", contents=True)
+        except Unavailable as error:
+            raise Unavailable(f"Cannot read workflow at its commit. Check contents: read. {error}") from None
+        if not isinstance(file, dict) or file.get("type") != "file" or file.get("encoding") != "base64":
+            raise Unavailable("Workflow file unavailable at its commit.")
+        try:
+            return base64.b64decode(file["content"].replace("\n", ""), validate=True)
+        except (KeyError, AttributeError, ValueError, binascii.Error):
+            raise Unavailable("Unreadable workflow file.") from None
 
     def history(self, run):
         query = urllib.parse.urlencode(dict(branch=run["head_branch"], event=run["event"],
@@ -91,8 +125,7 @@ def check_attempts(api, run, name):
     attempt = run["run_attempt"]
     if not 1 <= attempt <= 10:
         raise Unavailable("Cannot verify all attempts. Drift supports 1 to 10 attempts per run.")
-    for number in range(attempt - 1, 0, -1):
-        jobs = api.jobs(dict(run, run_attempt=number))
+    for jobs in api.prior_jobs(run):
         if not jobs:
             raise Unavailable("Earlier attempt has no job data. Cannot verify job identity.")
         if sum(job["name"] == name for job in jobs) > 1:
@@ -116,6 +149,10 @@ def match(api, run_id, name):
             raise Unavailable("Ambiguous baseline job. Include every matrix axis in the job name.")
         if matches and matches[0]["conclusion"] == "success":
             check_attempts(api, old, current["name"])
+            selected = identity(api.workflow(now), current["name"])
+            baseline = identity(api.workflow(old), matches[0]["name"])
+            if selected != baseline:
+                raise Unavailable("Job ID or matrix coordinates changed between runs. Refusing comparison.")
             return matches[0], current
     raise Unavailable("No matching earlier success within the search window. "
                       "Check the job name, branch, event and workflow history.")
@@ -136,7 +173,7 @@ def report(api, repo, run_id, name=""):
     changed = [key for key, row in data.items() if row["status"] == "changed"]
     lines = ["## Drift · Environment comparison", "",
              f"[Earlier success]({link(before)}) → [Selected job]({link(after)})", "",
-             "Matched by job name. Matrix values omitted from the name cannot be verified.", "",
+             "Matched the job ID and any static matrix values in both workflow definitions.", "",
              f"**{len(changed)} changed** across {len(data)} observed fields.", "",
              "| Field | Earlier | Selected | Evidence |", "| --- | --- | --- | --- |"]
     for field, row in data.items():

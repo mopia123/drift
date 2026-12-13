@@ -17,6 +17,9 @@ BASE = dict(JOB, id=80, run_id=8, conclusion="success")
 class GitHubTests(unittest.TestCase):
     def setUp(self):
         self.api = Mock()
+        self.api.workflow.return_value = b"jobs: {test: {name: 'test (linux)'}}"
+        self.api.prior_jobs.side_effect = lambda run: (
+            self.api.jobs(dict(run, run_attempt=n)) for n in range(run["run_attempt"] - 1, 0, -1))
         self.api.get.return_value = dict(NOW, run_attempt=1)
         self.api.history.return_value = [dict(OLD, run_attempt=1)]
         self.api.jobs.side_effect = lambda run: [JOB if run["id"] == 9 else BASE]
@@ -94,6 +97,9 @@ class GitHubTests(unittest.TestCase):
 class RerunTests(unittest.TestCase):
     def setUp(self):
         self.api = Mock()
+        self.api.workflow.return_value = b"jobs: {test: {name: 'test (linux)'}}"
+        self.api.prior_jobs.side_effect = lambda run: (
+            self.api.jobs(dict(run, run_attempt=n)) for n in range(run["run_attempt"] - 1, 0, -1))
         self.api.get.return_value = NOW
         self.api.history.return_value = [OLD]
         self.api.log.return_value = {"python": ["3.12.0"]}
