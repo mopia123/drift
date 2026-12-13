@@ -5,21 +5,27 @@ on:
 permissions:
   actions: read
 jobs:
-  sample:
-    name: test (${{ matrix.os }})
+  inspect:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest]
-        python: ['3.12', '3.13']
+    timeout-minutes: 3
     steps:
-      - name: Simulate one transient failure without installing Python
+      - name: Record the two completed attempts and the all-jobs view
         env:
-          AXIS: ${{ matrix.python }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          echo "Matrix label $AXIS, attempt $GITHUB_RUN_ATTEMPT"
-          if [[ "$AXIS" == 3.13 && "$GITHUB_RUN_ATTEMPT" == 1 ]]; then
-            echo 'Intentional first-attempt failure for the rerun experiment.'
-            exit 1
-          fi
+          base="repos/$GITHUB_REPOSITORY/actions/runs/49125484509"
+          echo '### Matrix rerun [49125484509](https://github.com/mopia123/drift/actions/runs/49125484509)' >> "$GITHUB_STEP_SUMMARY"
+          for path in attempts/1/jobs attempts/2/jobs 'jobs?filter=all'; do
+            echo "#### $path" >> "$GITHUB_STEP_SUMMARY"
+            gh api "$base/$path" --jq '.jobs[] | "- Attempt \(.run_attempt) · \(.name) · \(.conclusion) · job \(.id) · started \(.started_at)"' >> "$GITHUB_STEP_SUMMARY"
+          done
+      - name: Check that v0.1.1 refuses this ambiguous job
+        id: drift
+        continue-on-error: true
+        uses: mopia123/drift@ae4edf8628f8c7e50b8ed0a44b93510efa2332e2
+        with:
+          run-id: '49125484509'
+          job: 'test (ubuntu-latest)'
+      - name: Fail if Drift accepted the comparison
+        if: steps.drift.outcome != 'failure'
+        run: exit 1
