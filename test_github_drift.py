@@ -17,8 +17,8 @@ BASE = dict(JOB, id=80, run_id=8, conclusion="success")
 class GitHubTests(unittest.TestCase):
     def setUp(self):
         self.api = Mock()
-        self.api.get.return_value = NOW
-        self.api.history.return_value = [OLD]
+        self.api.get.return_value = dict(NOW, run_attempt=1)
+        self.api.history.return_value = [dict(OLD, run_attempt=1)]
         self.api.jobs.side_effect = lambda run: [JOB if run["id"] == 9 else BASE]
 
     def test_comparison(self):
@@ -59,7 +59,7 @@ class GitHubTests(unittest.TestCase):
     def test_recent_first(self):
         self.api.history.return_value = [dict(OLD, id=4, run_number=4), OLD]
         d.match(self.api, 9, "")
-        self.api.jobs.assert_called_with(OLD)
+        self.assertEqual(self.api.jobs.call_args_list[1].args[0], OLD)
 
     def test_attempt_specific_path(self):
         api = d.GitHub(REPO, "placeholder")
@@ -89,3 +89,68 @@ class GitHubTests(unittest.TestCase):
         api.client = Mock()
         api.client.open.return_value = io.BytesIO(b"Python 3.14.4\nnode: v24.22.3\n")
         self.assertEqual(api.log(JOB), {"python": ["3.14.4"], "node": ["24.22.3"]})
+
+
+class RerunTests(unittest.TestCase):
+    def setUp(self):
+        self.api = Mock()
+        self.api.get.return_value = NOW
+        self.api.history.return_value = [OLD]
+        self.api.log.return_value = {"python": ["3.12.0"]}
+        self.attempts = {
+            (9, 2): [JOB], (9, 1): [dict(JOB, id=91)],
+            (8, 2): [BASE], (8, 1): [dict(BASE, id=81)],
+        }
+        self.api.jobs.side_effect = lambda r: self.attempts[r["id"], r["run_attempt"]]
+
+    def test_partial_rerun_hides_duplicate_on_either_side(self):
+        for run in (NOW, OLD):
+            with self.subTest(run=run["id"]):
+                # Two Python versions used the same name. Only one was rerun.
+                first = self.attempts[run["id"], 1]
+                first.append(dict(first[0], id=999, conclusion="failure"))
+                try:
+                    with self.assertRaisesRegex(d.Unavailable, "matrix"):
+                        d.report(self.api, REPO, 9, JOB["name"])
+                    self.api.log.assert_not_called()
+                finally:
+                    first.pop()
+
+    def test_one_match_per_attempt_is_valid(self):
+        self.assertEqual(d.match(self.api, 9, ""), (BASE, JOB))
+        self.assertEqual(self.api.jobs.call_count, 4)
+
+    def test_unrelated_duplicates_do_not_block(self):
+        self.attempts[9, 1] = [dict(JOB, name="other"), dict(JOB, name="other", id=92)]
+        self.assertEqual(d.match(self.api, 9, ""), (BASE, JOB))
+
+    def test_duplicate_baseline_cannot_fall_back_to_older_run(self):
+        self.attempts[8, 2].append(dict(BASE, id=82))
+        self.api.history.return_value = [OLD, dict(OLD, id=7, run_number=7)]
+        self.attempts[7, 2] = [dict(BASE, run_id=7)]
+        with self.assertRaisesRegex(d.Unavailable, "matrix"):
+            d.match(self.api, 9, "")
+
+    def test_unavailable_attempt_stops_before_reading_logs(self):
+        self.api.jobs.side_effect = [[JOB], d.Unavailable("Attempt unavailable")]
+        with self.assertRaisesRegex(d.Unavailable, "Attempt unavailable"):
+            d.report(self.api, REPO, 9)
+        self.api.log.assert_not_called()
+
+    def test_excessive_attempts_are_not_silently_truncated(self):
+        self.api.get.return_value = dict(NOW, run_attempt=11)
+        self.attempts[9, 11] = [JOB]
+        with self.assertRaisesRegex(d.Unavailable, "attempts"):
+            d.match(self.api, 9, "")
+
+    def test_missing_attempt_data_stops_comparison(self):
+        self.attempts[8, 1] = []
+        with self.assertRaisesRegex(d.Unavailable, "no job data"):
+            d.match(self.api, 9, "")
+
+    def test_check_intermediate_attempt(self):
+        self.api.get.return_value = dict(NOW, run_attempt=3)
+        self.attempts[9, 3] = [dict(JOB, id=93)]
+        self.attempts[9, 2].append(dict(JOB, id=92))
+        with self.assertRaisesRegex(d.Unavailable, "matrix"):
+            d.match(self.api, 9, "")

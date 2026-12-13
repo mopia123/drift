@@ -86,6 +86,20 @@ def select(jobs, name):
     return choices[0]
 
 
+def check_attempts(api, run, name):
+    """Check prior attempts independently. A normal retry repeats a name once."""
+    attempt = run["run_attempt"]
+    if not 1 <= attempt <= 10:
+        raise Unavailable("Cannot verify all attempts. Drift supports 1 to 10 attempts per run.")
+    for number in range(attempt - 1, 0, -1):
+        jobs = api.jobs(dict(run, run_attempt=number))
+        if not jobs:
+            raise Unavailable("Earlier attempt has no job data. Cannot verify job identity.")
+        if sum(job["name"] == name for job in jobs) > 1:
+            raise Unavailable("Duplicate job name in an earlier attempt. "
+                              "Include every matrix axis in the job name.")
+
+
 def match(api, run_id, name):
     now = api.get(f"/runs/{run_id}")
     if now["status"] != "completed" or not now.get("head_branch"):
@@ -93,11 +107,15 @@ def match(api, run_id, name):
     if not (now.get("head_repository") or {}).get("id"):
         raise Unavailable("Source repository unavailable.")
     current = select(api.jobs(now), name)
+    check_attempts(api, now, current["name"])
     candidates = sorted((r for r in api.history(now) if compatible(r, now)),
                         key=lambda r: r["run_number"], reverse=True)
     for old in candidates[:10]:
         matches = [j for j in api.jobs(old) if j["name"] == current["name"]]
-        if len(matches) == 1 and matches[0]["conclusion"] == "success":
+        if len(matches) > 1:
+            raise Unavailable("Ambiguous baseline job. Include every matrix axis in the job name.")
+        if matches and matches[0]["conclusion"] == "success":
+            check_attempts(api, old, current["name"])
             return matches[0], current
     raise Unavailable("No matching earlier success within the search window. "
                       "Check the job name, branch, event and workflow history.")
@@ -118,6 +136,7 @@ def report(api, repo, run_id, name=""):
     changed = [key for key, row in data.items() if row["status"] == "changed"]
     lines = ["## Drift · Environment comparison", "",
              f"[Earlier success]({link(before)}) → [Selected job]({link(after)})", "",
+             "Matched by job name. Matrix values omitted from the name cannot be verified.", "",
              f"**{len(changed)} changed** across {len(data)} observed fields.", "",
              "| Field | Earlier | Selected | Evidence |", "| --- | --- | --- | --- |"]
     for field, row in data.items():
