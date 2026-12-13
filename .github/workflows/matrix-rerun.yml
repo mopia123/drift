@@ -1,0 +1,25 @@
+name: Matrix rerun experiment
+on:
+  push:
+    branches: [test/matrix-rerun]
+permissions:
+  actions: read
+jobs:
+  sample:
+    name: test (${{ matrix.os }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        python: ['3.12', '3.13']
+    steps:
+      - name: Simulate one transient failure without installing Python
+        env:
+          AXIS: ${{ matrix.python }}
+        run: |
+          echo "Matrix label $AXIS, attempt $GITHUB_RUN_ATTEMPT"
+          if [[ "$AXIS" == 3.13 && "$GITHUB_RUN_ATTEMPT" == 1 ]]; then
+            echo 'Intentional first-attempt failure for the rerun experiment.'
+            exit 1
+          fi
