@@ -6,13 +6,14 @@ on:
     branches: [main]
 permissions:
   actions: read
+  contents: read
 jobs:
   compare:
     if: github.event.workflow_run.event == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: mopia123/drift@ae4edf8628f8c7e50b8ed0a44b93510efa2332e2
+      - uses: mopia123/drift@5202f61d2f5c948b0323b3ee598912e0acdc1d55
         with:
           run-id: ${{ github.event.workflow_run.id }}
           job: test
