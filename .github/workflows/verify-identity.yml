@@ -6,21 +6,25 @@ permissions:
   actions: read
   contents: read
 jobs:
-  hidden:
-    name: hidden (${{ matrix.os }})
-    strategy:
-      matrix:
-        os: [linux]
-        python: ['3.13']
+  verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - run: echo "Matrix label ${{ matrix.python }}"
-  visible:
-    name: visible (${{ matrix.os }}, py${{ matrix.python }})
-    strategy:
-      matrix:
-        os: [linux]
-        python: ['3.12']
-    runs-on: ubuntu-latest
-    steps:
-      - run: python3 --version
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: 022f7c7675c273c7d36067e39c6eaedc18fe060b
+          persist-credentials: false
+      - name: Require exit 2 specifically for the omitted axis
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          status=0
+          result=$(python3 -I -B github_drift.py --run-id 49138416308 --job 'hidden (linux)') || status=$?
+          echo "$result"
+          test "$status" = 2
+          grep -Fq 'Job name omits a matrix axis' <<< "$result"
+      - name: Compare the fully named control job
+        uses: mopia123/drift@022f7c7675c273c7d36067e39c6eaedc18fe060b
+        with:
+          run-id: '49138416308'
+          job: 'visible (linux, py3.12)'
