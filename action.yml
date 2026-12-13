@@ -1,0 +1,24 @@
+name: Drift job comparison
+description: Compare a completed GitHub Actions job to an earlier success on its branch
+inputs:
+  run-id:
+    description: Completed workflow run ID
+    required: true
+  job:
+    description: Exact job display name. Omit for a single failed job.
+    required: false
+    default: ''
+  token:
+    description: Repository token with actions read access
+    default: ${{ github.token }}
+    required: false
+runs:
+  using: composite
+  steps:
+    - name: Compare job environments
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        DRIFT_RUN_ID: ${{ inputs.run-id }}
+        DRIFT_JOB: ${{ inputs.job }}
+      run: python3 -I -B "$GITHUB_ACTION_PATH/github_drift.py"
