@@ -4,11 +4,53 @@
 
 **What changed between the last green build and the first red one?**
 
-Drift compares two GitHub Actions job logs on your machine. It shows when a hosted runner changed underneath the same OS label and which tool versions differed. It reads plain text with Python's standard library. No network requests or API keys are needed for analysis.
+Drift compares runner images and tool versions from two GitHub Actions jobs. Install the read-only action to look up an earlier success automatically, or run the offline CLI on two text files. Both use the Python standard library.
+
+## See a real comparison
+
+We moved our tests from Ubuntu 26.04 to 24.04. Both jobs passed. Drift picked the earlier run and found four differences across six fields.
+
+| Field | Earlier | Selected |
+| --- | --- | --- |
+| Runner image | ubuntu-26.04 | ubuntu-24.04 |
+| Runner build | 20261129.15.1 | 20261129.29.1 |
+| Node.js | 24.22.3 | 22.23.5 |
+| Python | 3.14.4 | 3.12.3 |
+
+[Open the live report](https://github.com/mopia123/drift/actions/runs/49117958668) · [Unchanged control run](https://github.com/mopia123/drift/actions/runs/49117833788)
+
+Git and the runner agent stayed the same. A change is a lead to investigate. Reproduce the failure on the same commit with one version changed before attributing a cause.
+
+## Automatic reports after CI failures
+
+Save this as `.github/workflows/drift.yml` on the default branch. Replace `CI` with the exact name of the workflow you want to monitor. Choose a different name from the report workflow itself. No checkout or personal token is needed.
+
+~~~yaml
+name: Drift report
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+permissions:
+  actions: read
+jobs:
+  compare:
+    if: github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: mopia123/drift@3050f975d1008d8eafc69771238fd2e6202ce75e
+        with:
+          run-id: ${{ github.event.workflow_run.id }}
+~~~
+
+Open **Actions → Drift report → Summary** after a failure. The action uses the repository token to read GitHub job logs. It writes selected version fields and job links to the summary. It does not execute log contents or send them to a separate analysis service. Treat reported versions as untrusted observations. Remove the workflow file to uninstall.
+
+- **One failed job** — The action selects it automatically. For multiple failures set `job: 'test (linux)'` next to `run-id` using the exact, unique job display name including the matrix suffix.
+- **Baseline** — Same workflow, branch, source repository, event and job name. Drift considers the latest attempt of the selected run and looks for a successful run that finished before it started. It checks up to ten eligible candidates from the first 100 successes. New branches may have no baseline.
+- **Limits** — GitHub.com, Linux with Python 3.9+, up to 100 jobs per attempt and 16 MiB per log. Expired logs, missing access or ambiguous jobs give an unavailable report and exit 2. Changes alone do not fail the comparison.
 
 ## Try it in 30 seconds
-
-Use Python 3.9 or newer. The demo uses synthetic logs.
 
 ~~~sh
 git clone https://github.com/mopia123/drift.git
@@ -16,22 +58,7 @@ cd drift
 python3 drift.py --demo
 ~~~
 
-~~~text
-Drift | 2 changed | 1 incomplete | 5 fields
-changed     node            20.19.0 -> 22.14.0
-incomplete  npm             10.8.2 -> ?
-same        python          3.12.8 -> 3.12.8
-changed     runner.build    20260301.1.0 -> 20260308.1.0
-same        runner.image    ubuntu-24.04 -> ubuntu-24.04
-~~~
-
-Here the OS label stayed the same while both the runner build and Node.js changed. Try reproducing the failure with the previous Node.js version. The second log did not report npm, so its installation status is unknown.
-
-## Compare your own builds
-
-Choose **the same job and matrix configuration** in two runs. Use each job's full UTF-8 text log, including the Set up job step. Unzip any downloaded archives first. Keep raw logs private and outside the repository.
-
-If you use the [GitHub CLI](https://cli.github.com/manual/gh_run_view), replace the repository and example job IDs below. The job ID is the number after /job/ in the GitHub job URL.
+The offline demo uses synthetic logs. With your own files, compare one complete job per file including the setup step. Unzip archives first. Keep raw logs private. Replace the example job IDs with the numbers after `/job/` in the job URLs.
 
 ~~~sh
 gh run view -R OWNER/REPO --job 12345 --log > ../before.log
@@ -39,17 +66,17 @@ gh run view -R OWNER/REPO --job 67890 --log > ../after.log
 python3 drift.py ../before.log ../after.log
 ~~~
 
-| Option | Behaviour |
-| --- | --- |
-| `--json` | Emit each field's before and after values as arrays, or null for missing evidence. |
-| `--check` | Exit 1 when a field was observed in both logs and its values differ. Missing evidence alone does not fail the check. |
-| `--demo` | Use built-in examples instead of log files. |
+Use `--json` for structured output or `--check` to exit 1 on a version difference. Missing data alone never triggers that flag. A completed comparison normally exits 0. Unreadable data and invalid arguments exit 2.
 
-By default a completed comparison exits 0. Invalid arguments, unreadable files and logs without recognised data exit 2.
+For automatic baseline lookup from a terminal, supply a completed **run** ID. With a trusted local shell and an authenticated GitHub CLI, for example:
+
+~~~sh
+GH_TOKEN="$(gh auth token)" python3 -I github_drift.py --repo mopia123/drift --run-id 49117942844 --job test
+~~~
 
 ## Improve coverage
 
-Drift recognises the runner image, image build and runner agent, plus labelled versions of Node.js, npm, Yarn, pnpm, Python, Go, .NET SDK, Terraform and Git. Add a step after tool setup to record the tools your build uses. For example, on a Linux job that uses Node.js and Python, add the following under `steps`.
+Drift recognises the runner image, build and agent, plus labelled Node.js, npm, Yarn, pnpm, Python, Go, .NET SDK, Terraform and Git versions. Only logged values are visible. A missing version does not prove a tool was removed. Multiple values are compared as sets. Record the tools you use after setup, for example:
 
 ~~~yaml
 - name: Record tool versions
@@ -59,10 +86,10 @@ Drift recognises the runner image, image build and runner agent, plus labelled v
     python3 --version
 ~~~
 
-## Limits and contributions
+## Help test Drift
 
-Drift compares observed version sets. It cannot determine which version actually ran a failing command, detect every installed tool or prove why a build failed. Always supply one job per file. The parser can reject mixed GitHub CLI job names but cannot reliably separate concatenated raw logs.
+[Report a comparison](https://github.com/mopia123/drift/issues/new) with a short description of the job, whether the baseline was right and what the report missed. Use synthetic excerpts. Please omit raw logs, credentials and private paths.
 
-Run `python3 -B -m unittest -v` before submitting changes. To request a new format, open an issue with a minimal synthetic log excerpt and the output you expected. Please omit credentials, private paths and full build logs.
+Run `python3 -B -m unittest -v` before a pull request. Priorities are better matrix matching, clearer first-run guidance and version formats from real builds. Please include a minimal regression test with parser changes.
 
 [MIT license](LICENSE)
