@@ -4,7 +4,7 @@
 
 **What changed between the last green build and the first red one?**
 
-Drift compares runner images and tool versions from two GitHub Actions jobs. Install the read-only action to look up an earlier success automatically, or run the offline CLI on two text files. Both use the Python standard library.
+Drift compares runner images and tool versions from two GitHub Actions jobs. Install the read-only action to look up an earlier success automatically, or run the offline CLI on two text files. The offline CLI only needs Python. The GitHub comparison also uses Ruby with Psych to read workflow YAML.
 
 ## See a real comparison
 
@@ -33,20 +33,23 @@ on:
     types: [completed]
 permissions:
   actions: read
+  contents: read
 jobs:
   compare:
     if: github.event.workflow_run.conclusion == 'failure'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: mopia123/drift@ae4edf8628f8c7e50b8ed0a44b93510efa2332e2
+      - uses: mopia123/drift@5202f61d2f5c948b0323b3ee598912e0acdc1d55
         with:
           run-id: ${{ github.event.workflow_run.id }}
 ~~~
 
 Open **Actions → Drift report → Summary** after a failure. The action uses the repository token to read GitHub job logs. It writes selected version fields and job links to the summary. It does not execute log contents or send them to a separate analysis service. Treat reported versions as untrusted observations. Remove the workflow file to uninstall.
 
-- **One failed job** — The action selects it automatically. For multiple failures set `job: 'test (linux)'` next to `run-id` using the exact, unique job display name including the matrix suffix. In a matrix, give each combination a distinct name such as `name: test (${{ matrix.os }}, py${{ matrix.python }})`. Drift stops if the selected name appears twice within any attempt of either run. It cannot verify values left out of the name.
+- **One failed job** — The action selects it automatically. For multiple failures set `job: 'test (linux)'` next to `run-id` using the exact, unique job display name including the matrix suffix. In a matrix, give each combination a distinct name such as `name: test (${{ matrix.os }}, py${{ matrix.python }})`. Drift stops if the selected name appears twice within any attempt of either run. It reads both workflow files at their recorded commit SHAs and requires the same job ID and static matrix values. Include every axis or use the default job name.
+- **Unsupported workflows** — Drift declines comparisons when it encounters dynamic matrices, `include` or `exclude`, reusable jobs, unsupported job name expressions, YAML aliases or `pull_request_target`. This can affect other jobs in the same file. Compare exported logs locally in these cases.
+- **[Live matrix example](https://github.com/mopia123/drift/actions/runs/49138481957)** — Two runs have a job named `hidden (linux)` with different Python matrix values. Drift rejects it and compares the fully named control.
 - **Baseline** — Same workflow, branch, source repository, event and job name. Drift considers the latest attempt of the selected run and looks for a successful run that finished before it started. It checks up to ten eligible candidates from the first 100 successes. New branches may have no baseline.
 - **Limits** — GitHub.com, Linux with Python 3.9+, up to 10 attempts per run, 100 jobs per attempt and 16 MiB per log. Expired logs, missing access or ambiguous jobs give an unavailable report and exit 2. Changes alone do not fail the comparison.
 
