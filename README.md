@@ -10,6 +10,8 @@ Drift compares runner images and tool versions from two GitHub Actions jobs. Ins
 
 We moved our tests from Ubuntu 26.04 to 24.04. Both jobs passed. Drift picked the earlier run and found four differences across six fields.
 
+[Replay three Ubuntu CI comparisons](RUNNER_CASES.md) from tinytap and Siege Utilities. See how a toolchain cache miss exposed an installation failure on an unchanged runner build.
+
 | Field | Earlier | Selected |
 | --- | --- | --- |
 | Runner image | ubuntu-26.04 | ubuntu-24.04 |
